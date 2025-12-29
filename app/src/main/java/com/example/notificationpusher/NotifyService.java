@@ -10,55 +10,114 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import android.widget.RemoteViews;
 
+import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.json.JSONObject;
+
 public class NotifyService extends NotificationListenerService {
 
-    public static String SEND_MSG_BROADCAST = "notify_msg";
+    private static final String TAG = NotifyService.class.getName();
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         super.onNotificationPosted(sbn);
+
+        String packageName = sbn.getPackageName();
         Notification notification = sbn.getNotification();
         Bundle extras = notification.extras;
+
+        String title = "";
+        String content = "";
+
+        // Try to get title and content from extras
         if (extras != null) {
-            String title = extras.getString(Notification.EXTRA_TITLE, "");
-            String content = extras.getString(Notification.EXTRA_TEXT, "");
-            Log.e("notification", "title: " + title + " content: " + content);
+            title = extras.getString(Notification.EXTRA_TITLE, "");
+            content = extras.getString(Notification.EXTRA_TEXT, "");
         }
-        Log.e("notification", "null notification");
+
+        // If content is empty, try tickerText
+        if (content.isEmpty() && notification.tickerText != null) {
+            content = notification.tickerText.toString();
+        }
+
+        // If still empty, try reflection method
+        if (content.isEmpty()) {
+            Map<String, Object> notiInfo = getNotiInfo(notification);
+            if (notiInfo != null) {
+                title = (String) notiInfo.get("title");
+                content = (String) notiInfo.get("text");
+            }
+        }
+
+        // Log the notification details
+        Log.i(TAG, "=== Notification Received ===");
+        Log.i(TAG, "Package: " + packageName);
+        Log.i(TAG, "Title: " + title);
+        Log.i(TAG, "Content: " + content);
+        Log.i(TAG, "===========================");
+
+        // TODO 额外传递 notification.getChannelId(). timestamp根据notification.when属性去设置
+        // 根据notification.hasImage()
+        // Send notification to API endpoint
+        sendNotificationToApi(packageName, title, content);
     }
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         super.onNotificationRemoved(sbn);
+        Log.i(TAG, "Notification removed from: " + sbn.getPackageName());
     }
 
-    @Override
-    public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {
-        String packageName = sbn.getPackageName();
-        String content = null;
-        //获取通知栏消息中的文字
-        if (sbn.getNotification().tickerText != null) {
-            content = sbn.getNotification().tickerText.toString();
-        }
-        //如果获取文字失败,通过反射获取
-        if (content == null) {
-            Map<String, Object> notiInfo = getNotiInfo(sbn.getNotification());
-            if (null != notiInfo) {
-                content = notiInfo.get("title") + ":" + notiInfo.get("text");
+    private void sendNotificationToApi(final String packageName, final String title, final String content) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String apiUrl = MainActivity.getApiUrl(NotifyService.this);
+
+                    if (apiUrl == null || apiUrl.isEmpty()) {
+                        Log.i(TAG, "API URL not configured, skipping notification push");
+                        return;
+                    }
+
+                    String endpoint = apiUrl + "/on-notification";
+                    URL url = new URL(endpoint);
+                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setDoOutput(true);
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+
+                    JSONObject jsonData = new JSONObject();
+                    jsonData.put("package", packageName);
+                    jsonData.put("title", title);
+                    jsonData.put("content", content);
+                    jsonData.put("timestamp", System.currentTimeMillis());
+
+                    String jsonString = jsonData.toString();
+                    OutputStream os = conn.getOutputStream();
+                    os.write(jsonString.getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+
+                    int responseCode = conn.getResponseCode();
+                    conn.disconnect();
+
+                    Log.i(TAG, "Notification sent to API. Response code: " + responseCode);
+
+                } catch (Exception e) {
+                    Log.e(TAG, "Failed to send notification to API: " + e.getMessage());
+                    e.printStackTrace();
+                }
             }
-        }
-        if (content == null || content.length() == 1) {
-            return;
-        }
-        Intent intent = new Intent();
-        intent.putExtra("msg", content);
-        intent.setAction(SEND_MSG_BROADCAST);
-        sendBroadcast(intent);
+        }).start();
     }
 
     private Map<String, Object> getNotiInfo(Notification notification) {
