@@ -9,6 +9,15 @@ def receive_notification():
         # Get JSON data from request
         data = request.get_json()
 
+        # Format timestamp if available
+        timestamp = data.get('timestamp', 'N/A')
+        formatted_time = 'N/A'
+        if timestamp != 'N/A' and timestamp:
+            try:
+                formatted_time = datetime.fromtimestamp(timestamp / 1000).strftime('%Y-%m-%d %H:%M:%S')
+            except:
+                formatted_time = str(timestamp)
+
         # Print notification details
         print("\n" + "="*50)
         print("Notification Received")
@@ -17,7 +26,9 @@ def receive_notification():
         print(f"Package: {data.get('package', 'N/A')}")
         print(f"Title: {data.get('title', 'N/A')}")
         print(f"Content: {data.get('content', 'N/A')}")
-        print(f"Timestamp: {data.get('timestamp', 'N/A')}")
+        print(f"Channel ID: {data.get('channelId', 'N/A')}")
+        print(f"Notification Time: {formatted_time}")
+        print(f"Timestamp (ms): {timestamp}")
         print("="*50 + "\n")
 
         # Return success response

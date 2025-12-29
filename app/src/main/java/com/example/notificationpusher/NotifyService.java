@@ -55,17 +55,26 @@ public class NotifyService extends NotificationListenerService {
             }
         }
 
+        // Get channelId (API 26+)
+        String channelId = "";
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            channelId = notification.getChannelId();
+        }
+
+        // Get timestamp from notification.when
+        long timestamp = notification.when;
+
         // Log the notification details
         Log.i(TAG, "=== Notification Received ===");
         Log.i(TAG, "Package: " + packageName);
         Log.i(TAG, "Title: " + title);
         Log.i(TAG, "Content: " + content);
+        Log.i(TAG, "Channel ID: " + channelId);
+        Log.i(TAG, "Timestamp: " + timestamp);
         Log.i(TAG, "===========================");
 
-        // TODO 额外传递 notification.getChannelId(). timestamp根据notification.when属性去设置
-        // 根据notification.hasImage()
         // Send notification to API endpoint
-        sendNotificationToApi(packageName, title, content);
+        sendNotificationToApi(packageName, title, content, channelId, timestamp);
     }
 
     @Override
@@ -74,7 +83,7 @@ public class NotifyService extends NotificationListenerService {
         Log.i(TAG, "Notification removed from: " + sbn.getPackageName());
     }
 
-    private void sendNotificationToApi(final String packageName, final String title, final String content) {
+    private void sendNotificationToApi(final String packageName, final String title, final String content, final String channelId, final long timestamp) {
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -99,7 +108,8 @@ public class NotifyService extends NotificationListenerService {
                     jsonData.put("package", packageName);
                     jsonData.put("title", title);
                     jsonData.put("content", content);
-                    jsonData.put("timestamp", System.currentTimeMillis());
+                    jsonData.put("channelId", channelId);
+                    jsonData.put("timestamp", timestamp);
 
                     String jsonString = jsonData.toString();
                     OutputStream os = conn.getOutputStream();
